@@ -1,6 +1,3 @@
-[submodule "platform/ss928v100_clang"]
-	path = platform/ss928v100_clang
-	url = https://gitee.com/HiSpark/ss928v100_clang
 [submodule "platform/ss928v100_gcc"]
 	path = platform/ss928v100_gcc
-	url = https://gitee.com/HiSpark/ss928v100_gcc
+	url = https://github.com/YannanCHU/SS928_OHOS_cyn_sub_gcc_20261205.git
