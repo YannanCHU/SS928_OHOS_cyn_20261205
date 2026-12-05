@@ -1,0 +1,233 @@
+diff --git a/frameworks/bundle_lite/src/bundle_manager.cpp b/frameworks/bundle_lite/src/bundle_manager.cpp
+index b3678b8..5a8fa6a 100644
+--- a/frameworks/bundle_lite/src/bundle_manager.cpp
++++ b/frameworks/bundle_lite/src/bundle_manager.cpp
+@@ -682,15 +682,15 @@ uint8_t GetBundleInfos(const int flags, BundleInfo **bundleInfos, int32_t *len)
+     char data[MAX_IO_SIZE];
+     IpcIoInit(&ipcIo, data, MAX_IO_SIZE, 0);
+ #ifdef __LINUX__
+-    WriteInt32(&ipcIo, flags);
+-    return ObtainInnerBundleInfos(flags, bundleInfos, len, GET_BUNDLE_INFOS, &ipcIo);
+-#else
+     WriteInt32(&ipcIo, GET_BUNDLE_INFOS);
+     WriteInt32(&ipcIo, flags);
+     BasicInfo basicInfo;
+     basicInfo.flags = flags;
+     basicInfo.metaDataKey = nullptr;
+     return ObtainBundleInfos(basicInfo, bundleInfos, len, GET_BUNDLE_INFOS, &ipcIo);
++#else
++    WriteInt32(&ipcIo, flags);
++    return ObtainInnerBundleInfos(flags, bundleInfos, len, GET_BUNDLE_INFOS, &ipcIo);
+ #endif
+ }
+ 
+diff --git a/services/bundlemgr_lite/include/bundle_ms_feature.h b/services/bundlemgr_lite/include/bundle_ms_feature.h
+index 4769e31..6d9d155 100755
+--- a/services/bundlemgr_lite/include/bundle_ms_feature.h
++++ b/services/bundlemgr_lite/include/bundle_ms_feature.h
+@@ -41,6 +41,7 @@ public:
+     static uint8_t QueryAbilityInfo(const Want *want, AbilityInfo *abilityInfo);
+     static uint8_t GetBundleInfo(const char *bundleName, int32_t flags, BundleInfo *bundleInfo);
+     static uint8_t GetBundleInfos(int flags, BundleInfo **bundleInfos, int32_t *len);
++    static void ClearBundleInfoCache();
+     static uint8_t QueryKeepAliveBundleInfos(BundleInfo **bundleInfos, int32_t *len);
+     static uint8_t GetBundleInfosByMetaData(const char *metaDataKey, BundleInfo **bundleInfos, int32_t *len);
+     static uint8_t GetBundleNameForUid(int32_t uid, char **bundleName);
+@@ -65,6 +66,9 @@ private:
+     static uint8_t HandleGetBundleInfosByIndex(const uint8_t funcId, IpcIo *req, IpcIo *reply);
+     static uint8_t HandleGetBundleInfosLength(const uint8_t funcId, IpcIo *req, IpcIo *reply);
+     static BundleInfo *GetInnerBundleInfos(IpcIo *req, IpcIo *reply, int32_t *length);
++    static BundleInfo *g_cachedBundleInfos;
++    static int32_t g_cachedLength;
++    static int32_t g_cachedFlags;
+ 
+     Identity identity_;
+     static BundleInvokeType BundleMsInvokeFuc[BMS_INNER_BEGIN];
+diff --git a/services/bundlemgr_lite/src/bundle_installer.cpp b/services/bundlemgr_lite/src/bundle_installer.cpp
+index c401c5d..396fc55 100755
+--- a/services/bundlemgr_lite/src/bundle_installer.cpp
++++ b/services/bundlemgr_lite/src/bundle_installer.cpp
+@@ -25,6 +25,7 @@
+ #include "bundle_extractor.h"
+ #include "bundle_info_utils.h"
+ #include "bundle_manager_service.h"
++#include "bundle_ms_feature.h"
+ #include "bundle_parser.h"
+ #include "bundle_res_transform.h"
+ #include "bundle_util.h"
+@@ -162,6 +163,7 @@ uint8_t BundleInstaller::Install(const char *path, const InstallParam &installPa
+     }
+ 
+     RestoreInstallEnv(installParam);
++    BundleMsFeature::ClearBundleInfoCache();
+     return ERR_OK;
+ }
+ 
+@@ -471,6 +473,7 @@ uint8_t BundleInstaller::Uninstall(const char *bundleName, const InstallParam &i
+     if (CheckIsThirdSystemBundle(bundleName)) {
+         RecordThirdSystemBundle(bundleName, UNINSTALL_THIRD_SYSTEM_BUNDLE_JSON);
+     }
++    BundleMsFeature::ClearBundleInfoCache();
+     return ERR_OK;
+ }
+ 
+diff --git a/services/bundlemgr_lite/src/bundle_ms_feature.cpp b/services/bundlemgr_lite/src/bundle_ms_feature.cpp
+index a26c874..76e6ed5 100644
+--- a/services/bundlemgr_lite/src/bundle_ms_feature.cpp
++++ b/services/bundlemgr_lite/src/bundle_ms_feature.cpp
+@@ -14,6 +14,7 @@
+  */
+ 
+ #include "bundle_ms_feature.h"
++#include <pthread.h>
+ 
+ #include "ability_info_utils.h"
+ #include "appexecfwk_errors.h"
+@@ -35,6 +36,23 @@ namespace OHOS {
+ #ifdef __LINUX__
+ constexpr static uint32_t MAX_IPC_STRING_LENGTH = 8192UL;
+ #endif
++BundleInfo *BundleMsFeature::g_cachedBundleInfos = nullptr;
++int32_t BundleMsFeature::g_cachedLength = 0;
++int32_t BundleMsFeature::g_cachedFlags = 0;
++static pthread_mutex_t g_bundleInfoCacheMutex = PTHREAD_MUTEX_INITIALIZER;
++
++void BundleMsFeature::ClearBundleInfoCache()
++{
++    pthread_mutex_lock(&g_bundleInfoCacheMutex);
++    if (g_cachedBundleInfos != nullptr) {
++        BundleInfoUtils::FreeBundleInfos(g_cachedBundleInfos, g_cachedLength);
++        g_cachedBundleInfos = nullptr;
++        g_cachedLength = 0;
++        g_cachedFlags = 0;
++    }
++    pthread_mutex_unlock(&g_bundleInfoCacheMutex);
++}
++
+ static BmsImpl g_bmsImpl = {
+     SERVER_IPROXY_IMPL_BEGIN,
+     .Invoke = BundleMsFeature::Invoke,
+@@ -89,7 +107,16 @@ BundleMsFeature::BundleMsFeature() : identity_()
+     this->Feature::OnMessage = BundleMsFeature::OnFeatureMessage;
+ }
+ 
+-BundleMsFeature::~BundleMsFeature() {}
++BundleMsFeature::~BundleMsFeature()
++{
++    pthread_mutex_lock(&g_bundleInfoCacheMutex);
++    if (g_cachedBundleInfos != nullptr) {
++        BundleInfoUtils::FreeBundleInfos(g_cachedBundleInfos, g_cachedLength);
++        g_cachedBundleInfos = nullptr;
++        g_cachedLength = 0;
++    }
++    pthread_mutex_unlock(&g_bundleInfoCacheMutex);
++}
+ 
+ const char *BundleMsFeature::GetFeatureName(Feature *feature)
+ {
+@@ -599,16 +626,36 @@ uint8_t BundleMsFeature::HandleGetBundleInfosLength(const uint8_t funcId, IpcIo
+     if ((req == nullptr) || (reply == nullptr)) {
+         return ERR_APPEXECFWK_OBJECT_NULL;
+     }
++    int32_t codeFlag = -1;
++    ReadInt32(req, &codeFlag);
++    if (codeFlag != GET_BUNDLE_INFOS) {
++        return ERR_APPEXECFWK_COMMAND_ERROR;
++    }
++    int32_t flag = 0;
++    ReadInt32(req, &flag);
++    BundleInfo *bundleInfos = nullptr;
+     int32_t lengthOfBundleInfo = 0;
+-    BundleInfo *bundleInfos = GetInnerBundleInfos(req, reply, &lengthOfBundleInfo);
+-    if (bundleInfos == nullptr) {
+-        HILOG_ERROR(HILOG_MODULE_APP, "BundleMS bundleInfos is nullptr");
++    uint8_t errorCode = GetBundleInfos(flag, &bundleInfos, &lengthOfBundleInfo);
++    if (errorCode != OHOS_SUCCESS || bundleInfos == nullptr) {
++        HILOG_ERROR(HILOG_MODULE_APP, "BundleMS GetBundleInfos failed: %{public}d", errorCode);
++        if (bundleInfos != nullptr) {
++            BundleInfoUtils::FreeBundleInfos(bundleInfos, lengthOfBundleInfo);
++        }
+         return ERR_APPEXECFWK_OBJECT_NULL;
+     }
+     WriteUint8(reply, static_cast<uint8_t>(OHOS_SUCCESS));
+     WriteInt32(reply, lengthOfBundleInfo);
+-    BundleInfoUtils::FreeBundleInfos(bundleInfos, lengthOfBundleInfo);
+-    HILOG_INFO(HILOG_MODULE_APP, "BundleMS HandleGetBundleInfosLength finished");
++    /* cache the bundle list for subsequent GetBundleInfosByIndex calls */
++    pthread_mutex_lock(&g_bundleInfoCacheMutex);
++    if (g_cachedBundleInfos != nullptr) {
++        BundleInfoUtils::FreeBundleInfos(g_cachedBundleInfos, g_cachedLength);
++    }
++    g_cachedBundleInfos = bundleInfos;
++    g_cachedLength = lengthOfBundleInfo;
++    g_cachedFlags = flag;
++    pthread_mutex_unlock(&g_bundleInfoCacheMutex);
++    HILOG_INFO(HILOG_MODULE_APP, "BundleMS HandleGetBundleInfosLength finished, cached %d bundles, flags %d",
++        lengthOfBundleInfo, flag);
+     return OHOS_SUCCESS;
+ }
+ 
+@@ -618,21 +665,49 @@ uint8_t BundleMsFeature::HandleGetBundleInfosByIndex(const uint8_t funcId, IpcIo
+     if ((req == nullptr) || (reply == nullptr)) {
+         return ERR_APPEXECFWK_OBJECT_NULL;
+     }
+-    int32_t lengthOfBundleInfo = 0;
+-    BundleInfo *bundleInfos = GetInnerBundleInfos(req, reply, &lengthOfBundleInfo);
++    int32_t codeFlag = -1;
++    ReadInt32(req, &codeFlag);
++    if (codeFlag != GET_BUNDLE_INFOS) {
++        return ERR_APPEXECFWK_COMMAND_ERROR;
++    }
++    int32_t flag = 0;
++    ReadInt32(req, &flag);
+     int32_t index = 0;
+     ReadInt32(req, &index);
++    /* refresh cache when empty or flags changed */
++    pthread_mutex_lock(&g_bundleInfoCacheMutex);
++    if (g_cachedBundleInfos == nullptr || g_cachedFlags != flag) {
++        if (g_cachedBundleInfos != nullptr) {
++            BundleInfoUtils::FreeBundleInfos(g_cachedBundleInfos, g_cachedLength);
++            g_cachedBundleInfos = nullptr;
++        }
++        int32_t lengthOfBundleInfo = 0;
++        uint8_t errorCode = GetBundleInfos(flag, &g_cachedBundleInfos, &lengthOfBundleInfo);
++        if (errorCode != OHOS_SUCCESS || g_cachedBundleInfos == nullptr) {
++            HILOG_ERROR(HILOG_MODULE_APP, "BundleMS HandleGetBundleInfosByIndex bundleInfos is nullptr, error: %{public}d",
++                errorCode);
++            pthread_mutex_unlock(&g_bundleInfoCacheMutex);
++            return ERR_APPEXECFWK_OBJECT_NULL;
++        }
++        g_cachedLength = lengthOfBundleInfo;
++        g_cachedFlags = flag;
++    }
++    if (index < 0 || index >= g_cachedLength) {
++        HILOG_ERROR(HILOG_MODULE_APP, "BundleMS index out of range: %{public}d, length: %{public}d",
++            index, g_cachedLength);
++        pthread_mutex_unlock(&g_bundleInfoCacheMutex);
++        return ERR_APPEXECFWK_COMMAND_ERROR;
++    }
+     HILOG_INFO(HILOG_MODULE_APP, "BundleMS index is : %{public}d\n", index);
+-    char *str = ConvertUtils::ConvertBundleInfoToString(bundleInfos + index);
++    char *str = ConvertUtils::ConvertBundleInfoToString(g_cachedBundleInfos + index);
++    pthread_mutex_unlock(&g_bundleInfoCacheMutex);
+     if (str == nullptr) {
+-        BundleInfoUtils::FreeBundleInfos(bundleInfos, lengthOfBundleInfo);
+         HILOG_ERROR(HILOG_MODULE_APP, "BundleMS HandleGetBundleInfosByIndex strs is nullptr");
+         return ERR_APPEXECFWK_SERIALIZATION_FAILED;
+     }
+     HILOG_DEBUG(HILOG_MODULE_APP, "BundleMS length of str is: %{public}d\n", static_cast<int32_t>(strlen(str)));
+ #ifdef __LINUX__
+     if (strlen(str) > MAX_IPC_STRING_LENGTH) {
+-        BundleInfoUtils::FreeBundleInfos(bundleInfos, lengthOfBundleInfo);
+         HILOG_ERROR(HILOG_MODULE_APP, "BundleMS HandleGetBundleInfosByIndex is too larger to be transformed by ipc");
+         cJSON_free(str);
+         return ERR_APPEXECFWK_SERIALIZATION_FAILED;
+@@ -642,8 +717,6 @@ uint8_t BundleMsFeature::HandleGetBundleInfosByIndex(const uint8_t funcId, IpcIo
+     WriteString(reply, str);
+     HILOG_INFO(HILOG_MODULE_APP, "BundleMS bundleInfo length is %{public}d of index %{public}d",
+         static_cast<int32_t>(strlen(str)), index);
+-    BundleInfoUtils::FreeBundleInfos(bundleInfos, lengthOfBundleInfo);
+-
+     cJSON_free(str);
+     HILOG_INFO(HILOG_MODULE_APP, "BundleMS HandleGetBundleInfosByIndex finished");
+     return OHOS_SUCCESS;

@@ -1,0 +1,62 @@
+diff --git a/frameworks/abilitymgr_lite/include/ability_service_manager.h b/frameworks/abilitymgr_lite/include/ability_service_manager.h
+index dcd90cd..7f91acc 100644
+--- a/frameworks/abilitymgr_lite/include/ability_service_manager.h
++++ b/frameworks/abilitymgr_lite/include/ability_service_manager.h
+@@ -29,6 +29,7 @@ typedef struct {
+     const IAbilityConnection *conn;
+     void *storeArg;
+     SvcIdentity *sid;
++    bool disconnected; // true if disconnect callback has fired; allows re-ConnectAbility without explicit DisconnectAbility
+ } StoreArgs;
+ 
+ class AbilityServiceManager {
+diff --git a/frameworks/abilitymgr_lite/src/ability_service_manager.cpp b/frameworks/abilitymgr_lite/src/ability_service_manager.cpp
+index e4b1224..fabaa4c 100644
+--- a/frameworks/abilitymgr_lite/src/ability_service_manager.cpp
++++ b/frameworks/abilitymgr_lite/src/ability_service_manager.cpp
+@@ -92,9 +92,15 @@ int AbilityServiceManager::DisconnectAbility(const IAbilityConnection &conn, uin
+ StoreArgs *AbilityServiceManager::AddStoreArgs(const IAbilityConnection &conn, void *storeArg)
+ {
+     std::lock_guard<std::mutex> lock(mutex_);
+-    if (GetStoreArgs(conn) != nullptr) {
+-        HILOG_ERROR(HILOG_MODULE_APP, "func has already used");
+-        return nullptr;
++    StoreArgs *existing = GetStoreArgs(conn);
++    if (existing != nullptr) {
++        if (!existing->disconnected) {
++            HILOG_ERROR(HILOG_MODULE_APP, "func has already used");
++            return nullptr;
++        }
++        // Previous connection was disconnected (target app crashed). Auto-clean stale entry.
++        storeList_.remove(existing);
++        ClearStore(existing);
+     }
+     if (storeList_.size() >= STORE_LIST_CAPACITY) {
+         HILOG_ERROR(HILOG_MODULE_APP, "can not add more storeArgs, capacity overflow");
+@@ -104,6 +110,7 @@ StoreArgs *AbilityServiceManager::AddStoreArgs(const IAbilityConnection &conn, v
+     storeArgs->conn = &conn;
+     storeArgs->storeArg = storeArg;
+     storeArgs->sid = new SvcIdentity();
++    storeArgs->disconnected = false;
+     storeList_.emplace_back(storeArgs);
+ 
+     return storeArgs;
+@@ -164,10 +171,17 @@ int32_t AbilityServiceManager::ConnectAbilityCallBack(uint32_t code, IpcIo *data
+     }
+     if (code == SCHEDULER_ABILITY_DISCONNECT) {
+         storeArgs->conn->OnAbilityDisconnectDone(&elementName, resultCode, storeArgs->storeArg);
++        // Mark as disconnected but keep storeArgs so DisconnectAbility can find and clean it up.
++        // AddStoreArgs will auto-remove stale disconnected entries on re-ConnectAbility.
++        storeArgs->disconnected = true;
+     } else {
+         storeArgs->conn->OnAbilityConnectDone(&elementName, serviceSid, resultCode,  storeArgs->storeArg);
+     }
+-    if (code != SCHEDULER_ABILITY_CONNECT || resultCode == -1) {
++    // Only remove storeArgs on connect failure. For SCHEDULER_ABILITY_DISCONNECT
++    // (app crashed), keep storeArgs so DisconnectAbility can find and clean it up.
++    // Otherwise DisconnectAbility returns ERR_INVALID_PARAM because storeArgs
++    // was already removed by the disconnect callback.
++    if (code == SCHEDULER_ABILITY_CONNECT_FAIL || (code == SCHEDULER_ABILITY_CONNECT && resultCode == -1)) {
+         AbilityServiceManager::GetInstance().RemoveStoreArgs(nullptr, storeArgs);
+         ClearStore(storeArgs);
+     }

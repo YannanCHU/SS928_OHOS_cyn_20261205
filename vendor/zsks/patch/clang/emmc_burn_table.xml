@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="GB2312" ?>
+<Partition_Info ProgrammerFile="">
+<Part Sel="1" PartitionName="fastboot" FlashType="emmc" FileSystem="none" Start="0" Length="512K" SelectFile="D:\wgm\东莞\3403开发板\中山旷视开发板\ohos_images_0422\boot_image_4GB.bin"/>
+<Part Sel="1" PartitionName="env" FlashType="emmc" FileSystem="none" Start="512K" Length="512K" SelectFile="D:\wgm\东莞\3403开发板\中山旷视开发板\ohos_images_0422\uboot_env_4GB.bin"/>
+<Part Sel="1" PartitionName="kernel" FlashType="emmc" FileSystem="none" Start="1M" Length="20M" SelectFile="D:\wgm\东莞\3403开发板\中山旷视开发板\ohos_images_0422\fip.bin"/>
+<Part Sel="1" PartitionName="rootfs" FlashType="emmc" FileSystem="ext3/4" Start="21M" Length="1024M" SelectFile="D:\wgm\东莞\3403开发板\中山旷视开发板\ohos_images_0422\rootfs_ext4.img"/>
+<Part Sel="1" PartitionName="userfs" FlashType="emmc" FileSystem="ext3/4" Start="1045M" Length="50M" SelectFile="D:\wgm\东莞\3403开发板\中山旷视开发板\ohos_images_0422\userfs_ext4.img"/>
+<Part Sel="1" PartitionName="userdata" FlashType="emmc" FileSystem="ext3/4" Start="1095M" Length="6361M" SelectFile="D:\wgm\东莞\3403开发板\中山旷视开发板\ohos_images_0422\userdata_ext4.img"/>
+</Partition_Info>

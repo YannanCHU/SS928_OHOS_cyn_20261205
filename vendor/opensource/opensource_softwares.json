@@ -1,0 +1,7 @@
+{
+    "pkg_name_versions" : [
+        "opencv=4.11==vendor/opensource/opencv"
+        "osd=1.0.0==vendor/opensource/osd"
+		"spdlog=1.15.3==vendor/opensource/log_lib/spdlog"
+    ]
+}

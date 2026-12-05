@@ -1,0 +1,47 @@
+diff --git a/arch/arm64/boot/dts/vendor/ss928v100.dtsi b/arch/arm64/boot/dts/vendor/ss928v100.dtsi
+index 4919595..80f4dcf 100644
+--- a/arch/arm64/boot/dts/vendor/ss928v100.dtsi
++++ b/arch/arm64/boot/dts/vendor/ss928v100.dtsi
+@@ -817,6 +817,14 @@
+ 			reg-names = "gfbg";
+ 			interrupts = <GIC_SPI 161 IRQ_TYPE_LEVEL_HIGH>;
+ 			interrupt-names = "gfbg";
++			port {
++				#address-cells = <1>;
++				#size-cells = <0>;
++ 				vo_out_hdmi: endpoint@0 {
++					reg = <0>;
++					remote-endpoint = <&hdmi_in>;
++ 				};
++    			};
+ 		};
+ 
+ 		hdmi: hdmi@0x17B40000 {
+@@ -826,6 +834,14 @@
+ 			interrupts = <GIC_SPI 163 IRQ_TYPE_LEVEL_HIGH>,<GIC_SPI 164 IRQ_TYPE_LEVEL_HIGH>,
+ 				<GIC_SPI 165 IRQ_TYPE_LEVEL_HIGH>;
+ 			interrupt-names = "tx_aon","tx_sec","tx_pwd";
++    			port {
++        			#address-cells = <1>;
++       				#size-cells = <0>;
++        			hdmi_in: endpoint@0 {
++            				reg = <0>;
++            				remote-endpoint = <&vo_out_hdmi>;
++       			 	};
++    			};
+ 		};
+ 
+ 		mipi_tx: mipi_tx@0x17A80000 {
+@@ -891,6 +907,12 @@
+ 			interrupt-names = "vo";
+ 		};
+ 
++		display: display-subsystem {
++			compatible = "vendor,drm","vendor,display-subsystem";
++			status = "okay";
++			ports = <&gfbg>;
++		};
++
+ 		svp_npu: svp_npu@0x15000000 {
+ 			compatible = "vendor,svp_npu";
+ 			reg = <0x15000000 0x10000>;

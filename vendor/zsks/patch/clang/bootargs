@@ -1,0 +1,5 @@
+setenv bootargs 'mem=512M console=ttyAMA0,115200 clk_ignore_unused rw rootwait root=/dev/mmcblk0p4 rootfstype=ext4 blkdevparts=mmcblk0:512K(fastboot),512K(env),20M(kernel),1024M(rootfs),50M(userfs),-(userdata)';
+setenv bootcmd 'mmc read 0 0x50000000 0x800 0xA000; bootm 50000000';
+setenv bootdelay 1;
+saveenv;
+re

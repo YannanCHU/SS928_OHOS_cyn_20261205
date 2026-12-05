@@ -1,0 +1,44 @@
+diff --git a/lite/main.c b/lite/main.c
+index 3c6592fc..b9d47b9c 100644
+--- a/lite/main.c
++++ b/lite/main.c
+@@ -67,19 +67,37 @@ int main(int argc, char * const argv[])
+     sleep(1);
+     APPSPAWN_LOGI("[appspawn] main, enter.");
+ 
++    // Block SIGCHLD before IPC init so that Binder threads (created by HOS_SystemInit)
++    // inherit the blocked mask and won't be interrupted by child-exit signals.
++    // This prevents ioctl(BINDER_WRITE_READ) from returning EINTR, which previously
++    // caused Binder threads to exit and the thread pool to exhaust after ~7 app launches.
++    sigset_t mask, oldmask;
++    sigemptyset(&mask);
++    sigaddset(&mask, SIGCHLD);
++    if (sigprocmask(SIG_BLOCK, &mask, &oldmask) != 0) {
++        APPSPAWN_LOGE("[appspawn] sigprocmask BLOCK failed! err %d.", errno);
++    }
++
+     AppSpawnContent *content = AppSpawnCreateContent(APPSPAWN_SERVICE_NAME, NULL, 0, 0);
+     if (content == NULL) {
+         APPSPAWN_LOGE("Failed to create content for appspawn");
+         return -1;
+     }
+     SetContentFunction(content);
+-    // 1. ipc module init
++    // 1. ipc module init (Binder threads inherit SIGCHLD-blocked mask here)
+     HOS_SystemInit();
+ 
+     // 2. register signal for SIGCHLD
+     SignalRegist();
+ 
+-    // 3. keep process alive
++    // 3. Unblock SIGCHLD on main thread so it can reap child processes via SignalHandler.
++    // Binder threads still have SIGCHLD blocked (inherited at creation time), so they
++    // are unaffected by child exits — no EINTR, no thread exit, no pool exhaustion.
++    if (sigprocmask(SIG_SETMASK, &oldmask, NULL) != 0) {
++        APPSPAWN_LOGE("[appspawn] sigprocmask UNBLOCK failed! err %d.", errno);
++    }
++
++    // 4. keep process alive
+     APPSPAWN_LOGI("[appspawn] main, entering wait.");
+     while (1) {
+         // pause only returns when a signal was caught and the signal-catching function returned.
